@@ -1,0 +1,6 @@
+{
+  "name": "COMPYL",
+  "description": "Offline-first Standard Operating Procedure (SOP) compilation, evidence-logging, and dual-signoff PDF audit binder engine for operational compliance.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
