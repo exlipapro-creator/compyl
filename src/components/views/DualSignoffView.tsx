@@ -111,14 +111,14 @@ export const DualSignoffView: React.FC<DualSignoffViewProps> = ({
 
   const handleConfirmPrimary = () => {
     if (!primaryName.trim()) {
-      alert(locale === 'sw' ? 'Tafadhali weka jina kamili la mkaguzi' : 'Please enter primary signer full name');
+      alert(locale === 'sw' ? 'Tafadhali weka jina kamili la mkaguzi' : 'Please enter lead inspector full legal name');
       return;
     }
     if (primaryStrokeCount < 15 || !primarySigUrl) {
       alert(
         locale === 'sw'
-          ? 'Saini lazima iwe na misukumo walau 15 ya kalamu'
-          : 'Signature must contain at least 15 vector stroke points to validate'
+          ? 'Tafadhali chora saini kamili ili kuthibitisha'
+          : 'Please draw a complete signature before proceeding'
       );
       return;
     }
@@ -131,14 +131,14 @@ export const DualSignoffView: React.FC<DualSignoffViewProps> = ({
 
   const handleFinalizeSignatures = async () => {
     if (!secondaryName.trim()) {
-      alert(locale === 'sw' ? 'Tafadhali weka jina kamili la shahidi' : 'Please enter secondary signer full name');
+      alert(locale === 'sw' ? 'Tafadhali weka jina kamili la shahidi au mteja' : 'Please enter witness or client full legal name');
       return;
     }
     if (secondaryStrokeCount < 15 || !secondarySigUrl) {
       alert(
         locale === 'sw'
-          ? 'Saini lazima iwe na misukumo walau 15 ya kalamu'
-          : 'Secondary signature must contain at least 15 vector stroke points'
+          ? 'Tafadhali chora saini kamili ili kuthibitisha'
+          : 'Please draw a complete signature before confirming'
       );
       return;
     }
@@ -222,7 +222,7 @@ export const DualSignoffView: React.FC<DualSignoffViewProps> = ({
       <div className="text-center space-y-2">
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-mono font-semibold">
           <ShieldCheck className="w-4 h-4" />
-          <span>2-Party Cryptographic Authorization Protocol</span>
+          <span>{locale === 'sw' ? 'Uidhinishaji Rasmi wa Pande Zote Mbili' : 'Official Dual-Party Verification Protocol'}</span>
         </div>
         <h1 className="text-xl sm:text-2xl font-extrabold font-display text-white">
           {t('signoffTitle')}
@@ -272,7 +272,7 @@ export const DualSignoffView: React.FC<DualSignoffViewProps> = ({
           }`}
         >
           <Check className="w-3.5 h-3.5" />
-          <span>SHA-256 Seal</span>
+          <span>{locale === 'sw' ? 'Muhuri wa Ulinzi' : 'Official Seal'}</span>
         </div>
       </div>
 
@@ -452,7 +452,7 @@ export const DualSignoffView: React.FC<DualSignoffViewProps> = ({
               className="min-h-[48px] px-7 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed text-black font-extrabold text-xs flex items-center gap-2 shadow-lg shadow-emerald-500/20 active:scale-95 transition-all font-display"
             >
               <Lock className="w-4 h-4" />
-              <span>{isFinalizing ? 'Locking Cryptographic Payload...' : t('signConfirmBtn')}</span>
+              <span>{isFinalizing ? (locale === 'sw' ? 'Inalinda Saini na Kufunga Ripoti...' : 'Signing & Sealing Audit Report...') : t('signConfirmBtn')}</span>
             </button>
           </div>
         </div>
@@ -467,7 +467,7 @@ export const DualSignoffView: React.FC<DualSignoffViewProps> = ({
 
           <div className="space-y-2">
             <h2 className="text-xl font-bold text-white font-display">
-              {locale === 'sw' ? 'Saini Zote Mbili Zimeidhinishwa!' : 'Dual Sign-Off Protocol Certified!'}
+              {locale === 'sw' ? 'Saini Zote Mbili Zimeidhinishwa!' : 'Dual Sign-Off Successfully Completed!'}
             </h2>
             <p className="text-xs text-slate-300 max-w-md mx-auto">
               {t('bothSignedSuccess')}
@@ -478,7 +478,7 @@ export const DualSignoffView: React.FC<DualSignoffViewProps> = ({
           {run.auditHash && (
             <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 max-w-lg mx-auto space-y-1 text-left">
               <div className="text-[10px] text-slate-400 uppercase font-mono font-bold">
-                Cryptographic SHA-256 Audit Seal
+                {locale === 'sw' ? 'Muhuri Rasmi wa Ulinzi (SHA-256)' : 'Official Tamper-Proof Seal (SHA-256)'}
               </div>
               <div className="text-[11px] font-mono text-emerald-400 break-all select-all">
                 {run.auditHash}
@@ -493,7 +493,7 @@ export const DualSignoffView: React.FC<DualSignoffViewProps> = ({
               className="min-h-[52px] px-8 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-extrabold text-sm flex items-center justify-center gap-2 mx-auto shadow-xl shadow-emerald-500/20 active:scale-95 transition-all font-display"
             >
               <FileCheck className="w-4 h-4" />
-              <span>{locale === 'sw' ? 'Tazama Ripoti ya PDF' : 'Compile & View Live PDF Binder'}</span>
+              <span>{locale === 'sw' ? 'Fungua Ripoti Rasmi ya PDF' : 'View Official PDF Report'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>

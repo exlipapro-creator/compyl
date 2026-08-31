@@ -1,6 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie';
 import { Run, PhotoEvidence, Signature, Template, UserSettings } from '../../types';
 import { DEFAULT_TEMPLATES } from '../data/defaultTemplates';
+import { generateSampleSignaturePng, generateSamplePhotoPng } from '../pdf/rasterHelper';
 
 export interface DbSettings {
   key: string;
@@ -166,7 +167,7 @@ export async function initializeDatabase(): Promise<void> {
             id: 'photo-sample-1',
             runId: 'run-demo-osha-001',
             stepId: 'step-ind-6',
-            dataUrl: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400" viewBox="0 0 600 400"><rect width="600" height="400" fill="%231a2e1d"/><rect x="20" y="20" width="560" height="360" fill="none" stroke="%234ade80" stroke-width="3" stroke-dasharray="6,6"/><text x="300" y="190" fill="%234ade80" font-family="sans-serif" font-size="22" font-weight="bold" text-anchor="middle">WORKSHOP HYDRAULIC LIFT INSPECTED</text><text x="300" y="230" fill="%23a7f3d0" font-family="sans-serif" font-size="14" text-anchor="middle">OSHA VERIFICATION EVIDENCE • GPS: -6.8235, 39.2695</text></svg>',
+            dataUrl: generateSamplePhotoPng('WORKSHOP HYDRAULIC LIFT INSPECTED', 'OSHA VERIFICATION EVIDENCE • GPS: -6.8235, 39.2695'),
             originalName: 'osha_lift_bay4.jpg',
             compressedSizeKB: 42,
             width: 600,
@@ -187,7 +188,7 @@ export async function initializeDatabase(): Promise<void> {
             strokeCount: 42,
             signedAt: Date.now() - 3600000 * 22,
             locationNote: 'Dar es Salaam Workshop Station 1',
-            dataUrl: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="300" height="120" viewBox="0 0 300 120"><path d="M 30 70 Q 80 20 130 60 T 210 50 T 270 80 M 60 85 L 240 85" stroke="%2310b981" stroke-width="3" fill="none" stroke-linecap="round"/></svg>',
+            dataUrl: generateSampleSignaturePng('Eng. Juma Rashid', 'Workshop Supervisor', '#059669'),
           },
           {
             id: 'sig-sample-2',
@@ -200,7 +201,7 @@ export async function initializeDatabase(): Promise<void> {
             strokeCount: 38,
             signedAt: Date.now() - 3600000 * 22 + 60000,
             locationNote: 'Dar es Salaam Workshop Station 1',
-            dataUrl: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="300" height="120" viewBox="0 0 300 120"><path d="M 40 80 Q 90 30 140 70 T 220 40 T 280 75 M 100 40 L 100 90" stroke="%23059669" stroke-width="3" fill="none" stroke-linecap="round"/></svg>',
+            dataUrl: generateSampleSignaturePng('Baraka M. Mushi', 'OSHA Auditor #TZ-9921', '#047857'),
           },
         ],
         auditHash: '8f92a4e10b2c45d3e712a89f9213456789abcdef0123456789abcdef01234567',

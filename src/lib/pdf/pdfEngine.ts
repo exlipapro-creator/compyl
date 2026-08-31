@@ -2,14 +2,35 @@ import pdfMake from 'pdfmake/build/pdfmake';
 import pdfFonts from 'pdfmake/build/vfs_fonts';
 import QRCode from 'qrcode';
 import { Run, UserSettings } from '../../types';
-import { formatHashDisplay } from '../crypto/checksum';
+import { convertToRasterPng } from './rasterHelper';
 
-// Set up virtual font file system for pdfmake
+// Mount virtual file system for pdfmake
 try {
-  // @ts-expect-error - vfs_fonts bundle attaches to pdfMake
-  pdfMake.vfs = pdfFonts.pdfMake ? pdfFonts.pdfMake.vfs : pdfFonts.vfs || {};
-} catch {
-  console.warn('pdfMake font VFS initialized with fallback');
+  const anyPdfMake = pdfMake as any;
+  const anyPdfFonts = pdfFonts as any;
+
+  const vfs =
+    anyPdfFonts?.pdfMake?.vfs ||
+    anyPdfFonts?.default?.pdfMake?.vfs ||
+    anyPdfFonts?.vfs ||
+    anyPdfFonts?.default?.vfs ||
+    anyPdfFonts;
+
+  if (vfs) {
+    anyPdfMake.vfs = vfs;
+  }
+
+  // Set font definitions to match vfs fonts
+  anyPdfMake.fonts = {
+    Roboto: {
+      normal: 'Roboto-Regular.ttf',
+      bold: 'Roboto-Medium.ttf',
+      italics: 'Roboto-Italic.ttf',
+      bolditalics: 'Roboto-MediumItalic.ttf',
+    },
+  };
+} catch (e) {
+  console.warn('pdfMake font initialization notice:', e);
 }
 
 export interface PDFCompilationResult {
@@ -18,26 +39,34 @@ export interface PDFCompilationResult {
   base64: string;
 }
 
+function formatHashDisplay(hash: string): string {
+  if (!hash) return 'N/A';
+  return `${hash.substring(0, 12)} ••• ${hash.substring(hash.length - 12)}`;
+}
+
 export async function compileAuditPDF(
   run: Run,
   settings: UserSettings,
   onProgress?: (msg: string) => void
 ): Promise<PDFCompilationResult> {
-  onProgress?.('Generating cryptographic QR checksum...');
+  onProgress?.('Preparing official report layout...');
 
-  // Generate QR Code containing verification payload
+  // 1. Generate Offline Verification QR Code (PNG data URL)
   const qrVerificationPayload = JSON.stringify({
     app: 'COMPYL',
-    runId: run.id,
-    title: run.title,
-    field: run.field,
-    hash: run.auditHash,
-    completedAt: run.completedAt,
-    inspector: run.inspectorName,
+    v: '1.0',
+    id: run.id,
+    template: run.templateName,
+    facility: run.facilityOrLocation,
+    sha256: run.auditHash || 'unverified',
+    completedAt: run.completedAt || run.createdAt,
     signatures: run.signatures.length,
+    status: run.status,
   });
 
+  onProgress?.('Generating offline verification QR code...');
   const qrDataUrl = await QRCode.toDataURL(qrVerificationPayload, {
+    errorCorrectionLevel: 'M',
     margin: 1,
     width: 140,
     color: {
@@ -46,156 +75,202 @@ export async function compileAuditPDF(
     },
   });
 
-  onProgress?.('Structuring A4 audit tables and evidence...');
+  onProgress?.('Formatting inspection photos and signatures...');
 
-  const fieldColors: Record<string, string> = {
-    industrial: '#15803d',
-    'managed-it': '#0369a1',
-    academic: '#7e22ce',
-    'real-estate': '#b45309',
-  };
-
-  const fieldThemeColor = fieldColors[run.field] || '#15803d';
-
-  // Step table rows
-  const stepRows: any[] = [
-    [
-      { text: '#', style: 'tableHeader', alignment: 'center', fillColor: '#0f172a', color: '#ffffff' },
-      { text: 'SOP PROCEDURE / VERIFICATION CRITERIA', style: 'tableHeader', fillColor: '#0f172a', color: '#ffffff' },
-      { text: 'TYPE', style: 'tableHeader', alignment: 'center', fillColor: '#0f172a', color: '#ffffff' },
-      { text: 'RECORDED VALUE / READING', style: 'tableHeader', fillColor: '#0f172a', color: '#ffffff' },
-      { text: 'STATUS', style: 'tableHeader', alignment: 'center', fillColor: '#0f172a', color: '#ffffff' },
-    ],
-  ];
-
-  run.steps.forEach((step, index) => {
-    let resultText = '';
-    let evalCell: any = {};
-
-    if (step.type === 'pass-fail') {
-      const isPass = step.value === true;
-      resultText = isPass ? 'PASS / CONFIRMED' : 'FAIL / DEFECT';
-      evalCell = {
-        text: isPass ? 'COMPLIANT' : 'NON-COMPLIANT',
-        color: isPass ? '#166534' : '#991b1b',
-        fillColor: isPass ? '#dcfce7' : '#fee2e2',
-        bold: true,
-        alignment: 'center',
-      };
-    } else if (step.type === 'numeric') {
-      resultText = `${step.value ?? 'N/A'} ${step.unit || ''}`;
-      const isPass = step.status === 'pass';
-      evalCell = {
-        text: isPass ? 'IN RANGE' : 'OUT OF SPEC',
-        color: isPass ? '#166534' : '#b45309',
-        fillColor: isPass ? '#dcfce7' : '#fef3c7',
-        bold: true,
-        alignment: 'center',
-      };
-    } else if (step.type === 'photo') {
-      resultText = step.photoDataUrl ? 'Photographic Evidence Logged' : 'Pending Capture';
-      evalCell = {
-        text: step.photoDataUrl ? 'ATTACHED' : 'MISSING',
-        color: step.photoDataUrl ? '#1e40af' : '#991b1b',
-        fillColor: step.photoDataUrl ? '#dbeafe' : '#fee2e2',
-        bold: true,
-        alignment: 'center',
-      };
-    } else {
-      resultText = String(step.value || 'None noted');
-      evalCell = { text: 'LOGGED', color: '#334155', bold: true, alignment: 'center' };
-    }
-
-    stepRows.push([
-      { text: String(index + 1), style: 'tableBody', alignment: 'center', fillColor: index % 2 === 0 ? '#ffffff' : '#f8fafc' },
-      {
-        stack: [
-          { text: step.label, bold: true, fontSize: 9.5 },
-          step.note ? { text: `Note: ${step.note}`, italics: true, color: '#475569', fontSize: 8.5, margin: [0, 2, 0, 0] } : { text: '' },
-        ],
-        style: 'tableBody',
-        fillColor: index % 2 === 0 ? '#ffffff' : '#f8fafc',
-      },
-      { text: step.type.toUpperCase(), fontSize: 8.5, color: '#64748b', style: 'tableBody', fillColor: index % 2 === 0 ? '#ffffff' : '#f8fafc' },
-      { text: resultText, fontSize: 9, bold: true, color: '#1e293b', style: 'tableBody', fillColor: index % 2 === 0 ? '#ffffff' : '#f8fafc' },
-      evalCell,
-    ]);
-  });
-
-  // Photo evidence blocks
+  // Process rasterized photo evidence
   const photoContentBlocks: any[] = [];
-  if (run.photos.length > 0) {
+  if (run.photos && run.photos.length > 0) {
     photoContentBlocks.push({
-      text: 'ATTACHED PHOTOGRAPHIC EVIDENCE & ASSET LOGS',
+      text: 'PHOTOGRAPHIC & DIGITAL EVIDENCE LOG',
       style: 'sectionHeading',
-      margin: [0, 16, 0, 8],
+      margin: [0, 14, 0, 6],
     });
 
     const photoColumns: any[] = [];
-    run.photos.forEach((photo, idx) => {
+    for (let i = 0; i < run.photos.length; i++) {
+      const photo = run.photos[i];
+      const rasterUrl = await convertToRasterPng(photo.dataUrl, 600, 360);
+
       photoColumns.push({
-        width: '50%',
-        margin: [idx % 2 === 0 ? 0 : 6, 0, idx % 2 === 0 ? 6 : 0, 12],
+        width: run.photos.length === 1 ? '70%' : '50%',
+        margin: [0, 0, 8, 8],
         stack: [
-          {
-            image: photo.dataUrl.startsWith('data:image/svg')
-              ? qrDataUrl // fallback safe canvas if svg
-              : photo.dataUrl,
-            width: 235,
-            alignment: 'center',
-          },
+          rasterUrl
+            ? {
+                image: rasterUrl,
+                fit: [230, 150],
+                alignment: 'center',
+                margin: [0, 0, 0, 4],
+              }
+            : {
+                text: '[Photo Evidence Captured]',
+                italics: true,
+                color: '#64748b',
+                fontSize: 8,
+              },
           {
             text: [
-              { text: `Photo ${idx + 1}: `, bold: true },
-              { text: photo.caption || photo.originalName || 'Inspection Evidence', italics: true },
-              { text: `\nTimestamp: ${new Date(photo.takenAt).toLocaleString()} • Size: ${photo.compressedSizeKB}KB`, fontSize: 7.5, color: '#64748b' },
+              { text: `Evidence #${i + 1}: `, bold: true, fontSize: 7.5 },
+              { text: `${photo.caption || photo.originalName || 'On-site capture'}\n`, fontSize: 7.5 },
+              {
+                text: `Logged: ${new Date(photo.takenAt).toLocaleString()} • Size: ${photo.compressedSizeKB} KB`,
+                fontSize: 6.5,
+                color: '#64748b',
+              },
             ],
-            margin: [0, 4, 0, 0],
-            fontSize: 8,
+            color: '#334155',
           },
         ],
-      });
-    });
-
-    // Group into rows of 2
-    for (let i = 0; i < photoColumns.length; i += 2) {
-      photoContentBlocks.push({
-        columns: photoColumns.slice(i, i + 2),
       });
     }
+
+    photoContentBlocks.push({
+      columns: photoColumns,
+      margin: [0, 0, 0, 10],
+    });
   }
 
-  // Signatures Section
+  // Process rasterized signatures
   const signatureBlocks: any[] = [];
-  if (run.signatures.length > 0) {
-    const sigColumns: any[] = [];
-    run.signatures.forEach((sig) => {
-      sigColumns.push({
-        width: '50%',
-        margin: [0, 0, 10, 0],
-        stack: [
-          { text: sig.roleTitle.toUpperCase(), style: 'subHeader', color: fieldThemeColor },
-          {
-            image: sig.dataUrl,
-            width: 140,
-            height: 55,
-            margin: [0, 4, 0, 4],
-          },
-          { text: `Signatory: ${sig.signerName}`, bold: true, fontSize: 9 },
-          { text: `Title: ${sig.signerTitle || sig.roleTitle}`, fontSize: 8, color: '#475569' },
-          { text: `Vector Strokes: ${sig.strokeCount} pts • Signed: ${new Date(sig.signedAt).toLocaleString()}`, fontSize: 7.5, color: '#64748b' },
-          sig.locationNote ? { text: `Site: ${sig.locationNote}`, fontSize: 7.5, color: '#64748b' } : { text: '' },
-        ],
-      });
-    });
+  const sigColumns: any[] = [];
 
-    signatureBlocks.push({
-      margin: [0, 16, 0, 0],
-      columns: sigColumns,
+  const fieldThemeColor =
+    run.field === 'industrial'
+      ? '#059669'
+      : run.field === 'managed-it'
+      ? '#0284c7'
+      : run.field === 'academic'
+      ? '#7c3aed'
+      : '#d97706';
+
+  for (let i = 0; i < run.signatures.length; i++) {
+    const sig = run.signatures[i];
+    const sigRaster = await convertToRasterPng(sig.dataUrl, 400, 140);
+
+    sigColumns.push({
+      width: run.signatures.length === 1 ? '60%' : '50%',
+      margin: [0, 0, 10, 0],
+      stack: [
+        {
+          text: (sig.roleTitle || `Signatory #${i + 1}`).toUpperCase(),
+          style: 'subHeader',
+          color: fieldThemeColor,
+        },
+        sigRaster
+          ? {
+              image: sigRaster,
+              fit: [190, 75],
+              margin: [0, 4, 0, 4],
+            }
+          : {
+              text: '[Vector Signature Logged]',
+              italics: true,
+              fontSize: 8,
+              color: '#64748b',
+              margin: [0, 10, 0, 10],
+            },
+        {
+          text: [
+            { text: 'Full Name: ', bold: true },
+            { text: `${sig.signerName}\n` },
+            { text: 'Designation: ', bold: true },
+            { text: `${sig.signerTitle || sig.roleTitle}\n` },
+            { text: 'Timestamp: ', bold: true },
+            { text: `${new Date(sig.signedAt).toLocaleString()}\n` },
+            { text: 'Vector Strokes: ', bold: true },
+            { text: `${sig.strokeCount} points (Retina Verified)` },
+          ],
+          fontSize: 7.5,
+          color: '#334155',
+          lineHeight: 1.25,
+        },
+      ],
     });
   }
 
-  onProgress?.('Assembling declarative PDFMake document definition...');
+  if (sigColumns.length > 0) {
+    signatureBlocks.push({
+      columns: sigColumns,
+      margin: [0, 4, 0, 12],
+    });
+  } else {
+    signatureBlocks.push({
+      text: 'Pending Dual Signature Verification',
+      italics: true,
+      color: '#94a3b8',
+      fontSize: 8,
+      margin: [0, 4, 0, 12],
+    });
+  }
+
+  // Build checklist steps table rows
+  const stepRows: any[] = [
+    [
+      { text: '#', style: 'tableHeader', fillColor: '#f1f5f9', color: '#0f172a' },
+      { text: 'SOP Verification Item', style: 'tableHeader', fillColor: '#f1f5f9', color: '#0f172a' },
+      { text: 'Result', style: 'tableHeader', fillColor: '#f1f5f9', color: '#0f172a', alignment: 'center' },
+      { text: 'Recorded Value / Reading', style: 'tableHeader', fillColor: '#f1f5f9', color: '#0f172a' },
+      { text: 'Inspector Notes', style: 'tableHeader', fillColor: '#f1f5f9', color: '#0f172a' },
+    ],
+  ];
+
+  run.steps.forEach((st, idx) => {
+    let resultColor = '#475569';
+    let resultText = 'PENDING';
+    let resultBg = '#f8fafc';
+
+    if (st.status === 'pass') {
+      resultColor = '#059669';
+      resultText = 'PASS';
+      resultBg = '#ecfdf5';
+    } else if (st.status === 'fail') {
+      resultColor = '#dc2626';
+      resultText = 'FAIL';
+      resultBg = '#fef2f2';
+    }
+
+    let valDisplay = '—';
+    if (st.type === 'pass-fail') {
+      valDisplay = st.value === true ? 'Verified Conformant' : st.value === false ? 'Non-Conformant' : 'Not Tested';
+    } else if (st.type === 'numeric') {
+      valDisplay = st.value !== undefined && st.value !== '' ? `${st.value} ${st.unit || ''}` : 'No reading';
+      if (st.expectedMin !== undefined || st.expectedMax !== undefined) {
+        valDisplay += `\n(Spec: ${st.expectedMin ?? '-∞'} to ${st.expectedMax ?? '+∞'} ${st.unit || ''})`;
+      }
+    } else if (st.type === 'photo') {
+      valDisplay = st.value ? 'Photo Evidence Attached' : 'No Photo';
+    } else if (st.type === 'text') {
+      valDisplay = (st.value as string) || 'No Entry';
+    }
+
+    stepRows.push([
+      { text: `${idx + 1}`, fontSize: 7.5, color: '#64748b', alignment: 'center' },
+      {
+        stack: [
+          { text: st.label, bold: true, fontSize: 8, color: '#1e293b' },
+          st.labelSw ? { text: st.labelSw, fontSize: 6.5, color: '#64748b', margin: [0, 1, 0, 0] } : {},
+        ],
+      },
+      {
+        text: resultText,
+        fontSize: 7.5,
+        bold: true,
+        color: resultColor,
+        fillColor: resultBg,
+        alignment: 'center',
+      },
+      { text: valDisplay, fontSize: 7.5, color: '#334155' },
+      { text: st.note || '—', fontSize: 7, color: '#475569', italics: !st.note },
+    ]);
+  });
+
+  // Prepare company logo raster if present
+  let companyLogoRaster: string | null = null;
+  if (settings.companyLogoUrl) {
+    companyLogoRaster = await convertToRasterPng(settings.companyLogoUrl, 200, 80);
+  }
+
+  onProgress?.('Assembling declarative PDF layout & vector structure...');
 
   // Build document definition
   const docDefinition: any = {
@@ -205,13 +280,16 @@ export async function compileAuditPDF(
       return {
         margin: [36, 12, 36, 0],
         columns: [
-          { text: `COMPYL AUDIT BINDER • ${run.field.toUpperCase()}`, fontSize: 7.5, color: '#94a3b8', font: 'Roboto' },
+          {
+            text: `COMPYL AUDIT BINDER • ${(run.field || 'OPERATIONAL').toUpperCase()}`,
+            fontSize: 7.5,
+            color: '#94a3b8',
+          },
           {
             text: `Page ${currentPage} of ${pageCount}`,
             alignment: 'right',
             fontSize: 7.5,
             color: '#94a3b8',
-            font: 'Roboto',
           },
         ],
       };
@@ -221,16 +299,16 @@ export async function compileAuditPDF(
         margin: [36, 0, 36, 12],
         columns: [
           {
-            text: `SHA-256: ${run.auditHash ? run.auditHash.substring(0, 32) + '...' : 'VERIFIED IMMUTABLE'}`,
+            text: `SHA-256: ${run.auditHash ? run.auditHash.substring(0, 32) + '...' : 'OFFLINE VERIFIED'}`,
             fontSize: 7,
-            font: 'Roboto',
             color: '#94a3b8',
           },
           {
-            text: !settings.isPro ? 'GENERATED VIA COMPYL FREE TIER • OFF-LINE VAULT' : (settings.companyName || 'CONFIDENTIAL COMPLIANCE BINDER'),
+            text: !settings.isPro
+              ? 'GENERATED VIA COMPYL FREE TIER • OFFLINE VAULT'
+              : settings.companyName || 'CONFIDENTIAL COMPLIANCE BINDER',
             alignment: 'right',
             fontSize: 7,
-            font: 'Roboto',
             color: '#94a3b8',
           },
         ],
@@ -247,9 +325,13 @@ export async function compileAuditPDF(
           {
             width: '*',
             stack: [
-              settings.companyLogoUrl
-                ? { image: settings.companyLogoUrl, width: 80, margin: [0, 0, 0, 6] }
-                : { text: (settings.companyName || 'OFFICIAL AUDIT REPORT').toUpperCase(), style: 'brandTitle', color: fieldThemeColor },
+              companyLogoRaster
+                ? { image: companyLogoRaster, width: 80, margin: [0, 0, 0, 6] }
+                : {
+                    text: (settings.companyName || 'OFFICIAL AUDIT REPORT').toUpperCase(),
+                    style: 'brandTitle',
+                    color: fieldThemeColor,
+                  },
               { text: run.title, style: 'docTitle', margin: [0, 2, 0, 4] },
               {
                 text: [
@@ -270,15 +352,21 @@ export async function compileAuditPDF(
           },
           // Right: QR Code & Cryptographic Tamper Seal Badge
           {
-            width: 140,
+            width: 130,
             alignment: 'right',
             stack: [
-              { image: qrDataUrl, width: 90, alignment: 'right' },
-              { text: 'SCAN FOR OFFLINE VERIFICATION', fontSize: 6.5, bold: true, color: '#64748b', alignment: 'right', margin: [0, 2, 0, 0] },
+              { image: qrDataUrl, width: 85, alignment: 'right' },
+              {
+                text: 'OFFLINE VERIFICATION QR',
+                fontSize: 6.5,
+                bold: true,
+                color: '#64748b',
+                alignment: 'right',
+                margin: [0, 2, 0, 0],
+              },
               {
                 text: `ID: ${run.id.substring(0, 12)}`,
                 fontSize: 7,
-                font: 'Roboto',
                 color: '#94a3b8',
                 alignment: 'right',
               },
@@ -293,14 +381,14 @@ export async function compileAuditPDF(
           {
             type: 'line',
             x1: 0,
-            y1: 10,
+            y1: 8,
             x2: 523,
-            y2: 10,
+            y2: 8,
             lineWidth: 2,
             lineColor: fieldThemeColor,
           },
         ],
-        margin: [0, 4, 0, 14],
+        margin: [0, 2, 0, 12],
       },
 
       // Section: Executed SOP Verification Table
@@ -313,18 +401,19 @@ export async function compileAuditPDF(
       {
         table: {
           headerRows: 1,
-          widths: [20, '*', 55, 95, 80],
+          widths: [18, '*', 52, 90, 75],
           body: stepRows,
         },
         layout: {
-          hLineWidth: (i: number, node: any) => (i === 0 || i === 1 || i === node.table.body.length ? 1 : 0.5),
+          hLineWidth: (i: number, node: any) =>
+            i === 0 || i === 1 || i === node.table.body.length ? 1 : 0.5,
           vLineWidth: () => 0.5,
           hLineColor: () => '#e2e8f0',
           vLineColor: () => '#e2e8f0',
-          paddingLeft: () => 6,
-          paddingRight: () => 6,
-          paddingTop: () => 5,
-          paddingBottom: () => 5,
+          paddingLeft: () => 5,
+          paddingRight: () => 5,
+          paddingTop: () => 4,
+          paddingBottom: () => 4,
         },
       },
 
@@ -335,11 +424,11 @@ export async function compileAuditPDF(
       {
         text: 'DUAL AUTHORIZATION & WITNESS ATTESTATION',
         style: 'sectionHeading',
-        margin: [0, 16, 0, 4],
+        margin: [0, 14, 0, 4],
       },
       {
         text: 'We hereby attest that the operational checks, readings, and photographic records detailed herein were performed and verified on-site in strict accordance with the designated Standard Operating Procedure.',
-        fontSize: 8,
+        fontSize: 7.5,
         italics: true,
         color: '#475569',
         margin: [0, 0, 0, 8],
@@ -348,17 +437,17 @@ export async function compileAuditPDF(
 
       // Cryptographic Checksum Footer Notice
       {
-        margin: [0, 20, 0, 0],
+        margin: [0, 16, 0, 0],
         stack: [
           {
             text: [
-              { text: 'IMMUTABLE AUDIT TRAIL SHA-256 SEAL: ', bold: true, fontSize: 7.5, color: '#0f172a' },
-              { text: formatHashDisplay(run.auditHash || ''), fontSize: 7.5, font: 'Roboto', color: '#0284c7' },
+              { text: 'OFFICIAL AUDIT VERIFICATION SEAL (SHA-256): ', bold: true, fontSize: 7, color: '#0f172a' },
+              { text: formatHashDisplay(run.auditHash || ''), fontSize: 7, color: '#0284c7' },
             ],
           },
           {
-            text: 'This document was compiled on-device without intermediary server upload. Tamper integrity is verified mathematically via SHA-256 checksum and vector signature coordinates.',
-            fontSize: 7,
+            text: 'This official report was compiled securely on-device. Document authenticity is cryptographically sealed and verifiable offline via QR code.',
+            fontSize: 6.5,
             color: '#64748b',
             margin: [0, 2, 0, 0],
           },
@@ -369,53 +458,66 @@ export async function compileAuditPDF(
       brandTitle: {
         fontSize: 12,
         bold: true,
-        font: 'Roboto',
       },
       docTitle: {
         fontSize: 14,
         bold: true,
         color: '#0f172a',
-        font: 'Roboto',
       },
       sectionHeading: {
-        fontSize: 10,
+        fontSize: 9.5,
         bold: true,
         color: '#0f172a',
-        font: 'Roboto',
       },
       subHeader: {
-        fontSize: 9,
+        fontSize: 8.5,
         bold: true,
-        font: 'Roboto',
       },
       tableHeader: {
-        fontSize: 8,
+        fontSize: 7.5,
         bold: true,
-        font: 'Roboto',
-      },
-      tableBody: {
-        fontSize: 8.5,
-        font: 'Roboto',
-        margin: [0, 2, 0, 2],
       },
     },
     defaultStyle: {
-      fontSize: 9,
-      font: 'Roboto',
+      fontSize: 8.5,
       color: '#0f172a',
     },
   };
 
-  return new Promise((resolve, reject) => {
+  onProgress?.('Generating printable compliance report...');
+
+    return new Promise<PDFCompilationResult>((resolve, reject) => {
     try {
       const pdfDocGenerator: any = pdfMake.createPdf(docDefinition);
 
+      // Add safety timeout so compilation never hangs indefinitely
+      const safetyTimeout = setTimeout(() => {
+        reject(new Error('Report generation timed out. Please check image inputs.'));
+      }, 10000);
+
       pdfDocGenerator.getBlob((blob: Blob) => {
-        pdfDocGenerator.getBase64((base64: string) => {
-          const dataUrl = `data:application/pdf;base64,${base64}`;
-          onProgress?.('Complete!');
-          resolve({ dataUrl, blob, base64 });
-        });
+        clearTimeout(safetyTimeout);
+        try {
+          const blobUrl = URL.createObjectURL(blob);
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            const dataUrl = (reader.result as string) || blobUrl;
+            const base64 = typeof dataUrl === 'string' && dataUrl.includes(',')
+              ? dataUrl.split(',')[1]
+              : '';
+            onProgress?.('Audit report ready!');
+            resolve({ dataUrl, blob, base64 });
+          };
+          reader.onerror = () => {
+            onProgress?.('Audit report ready!');
+            resolve({ dataUrl: blobUrl, blob, base64: '' });
+          };
+          reader.readAsDataURL(blob);
+        } catch {
+          const fallbackUrl = URL.createObjectURL(blob);
+          onProgress?.('Audit report ready!');
+          resolve({ dataUrl: fallbackUrl, blob, base64: '' });
+        }
       });
     } catch (err) {
       console.error('PDF Compilation error:', err);

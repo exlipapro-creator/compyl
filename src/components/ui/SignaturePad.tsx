@@ -57,65 +57,107 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
     return () => window.removeEventListener('resize', setupCanvas);
   }, [setupCanvas]);
 
-  const getCoordinates = (
-    e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>
-  ): Point | null => {
+  // Attach native non-passive touch listeners so preventDefault doesn't trigger browser warnings
+  useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return null;
+    if (!canvas) return;
 
+    const onTouchStart = (e: TouchEvent) => {
+      e.preventDefault();
+      if (e.touches.length === 0) return;
+      const rect = canvas.getBoundingClientRect();
+      const point: Point = {
+        x: e.touches[0].clientX - rect.left,
+        y: e.touches[0].clientY - rect.top,
+        time: Date.now(),
+      };
+      setIsDrawing(true);
+      pointsRef.current.push(point);
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.beginPath();
+        ctx.moveTo(point.x, point.y);
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      e.preventDefault();
+      if (e.touches.length === 0) return;
+      const rect = canvas.getBoundingClientRect();
+      const point: Point = {
+        x: e.touches[0].clientX - rect.left,
+        y: e.touches[0].clientY - rect.top,
+        time: Date.now(),
+      };
+      pointsRef.current.push(point);
+      setStrokePointsCount(pointsRef.current.length);
+
+      const ctx = canvas.getContext('2d');
+      if (ctx && pointsRef.current.length > 1) {
+        const prevPoint = pointsRef.current[pointsRef.current.length - 2];
+        ctx.beginPath();
+        ctx.moveTo(prevPoint.x, prevPoint.y);
+        ctx.lineTo(point.x, point.y);
+        ctx.stroke();
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      e.preventDefault();
+      setIsDrawing(false);
+      const count = pointsRef.current.length;
+      if (count >= minStrokes) {
+        setHasValidSignature(true);
+        const dataUrl = canvas.toDataURL('image/png');
+        onSignatureComplete(dataUrl, count);
+      } else {
+        setHasValidSignature(false);
+      }
+    };
+
+    canvas.addEventListener('touchstart', onTouchStart, { passive: false });
+    canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+    canvas.addEventListener('touchend', onTouchEnd, { passive: false });
+
+    return () => {
+      canvas.removeEventListener('touchstart', onTouchStart);
+      canvas.removeEventListener('touchmove', onTouchMove);
+      canvas.removeEventListener('touchend', onTouchEnd);
+    };
+  }, [minStrokes, onSignatureComplete]);
+
+  const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
-    let clientX = 0;
-    let clientY = 0;
-
-    if ('touches' in e) {
-      if (e.touches.length === 0) return null;
-      clientX = e.touches[0].clientX;
-      clientY = e.touches[0].clientY;
-    } else {
-      clientX = e.clientX;
-      clientY = e.clientY;
-    }
-
-    return {
-      x: clientX - rect.left,
-      y: clientY - rect.top,
+    const point: Point = {
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top,
       time: Date.now(),
     };
-  };
-
-  const handleStart = (
-    e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>
-  ) => {
-    e.preventDefault();
-    const point = getCoordinates(e);
-    if (!point) return;
-
     setIsDrawing(true);
     pointsRef.current.push(point);
-
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext('2d');
+    const ctx = canvas.getContext('2d');
     if (ctx) {
       ctx.beginPath();
       ctx.moveTo(point.x, point.y);
     }
   };
 
-  const handleMove = (
-    e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>
-  ) => {
+  const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (!isDrawing) return;
-    e.preventDefault();
-
-    const point = getCoordinates(e);
-    if (!point) return;
-
-    pointsRef.current.push(point);
-    const newCount = pointsRef.current.length;
-    setStrokePointsCount(newCount);
-
     const canvas = canvasRef.current;
-    const ctx = canvas?.getContext('2d');
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const point: Point = {
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top,
+      time: Date.now(),
+    };
+    pointsRef.current.push(point);
+    setStrokePointsCount(pointsRef.current.length);
+
+    const ctx = canvas.getContext('2d');
     if (ctx && pointsRef.current.length > 1) {
       const prevPoint = pointsRef.current[pointsRef.current.length - 2];
       ctx.beginPath();
@@ -125,19 +167,15 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
     }
   };
 
-  const handleEnd = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
+  const handleMouseUp = () => {
     if (!isDrawing) return;
-    e.preventDefault();
     setIsDrawing(false);
-
     const count = pointsRef.current.length;
-    if (count >= minStrokes) {
+    const canvas = canvasRef.current;
+    if (count >= minStrokes && canvas) {
       setHasValidSignature(true);
-      const canvas = canvasRef.current;
-      if (canvas) {
-        const dataUrl = canvas.toDataURL('image/png');
-        onSignatureComplete(dataUrl, count);
-      }
+      const dataUrl = canvas.toDataURL('image/png');
+      onSignatureComplete(dataUrl, count);
     } else {
       setHasValidSignature(false);
     }
@@ -178,45 +216,41 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
       <div className="relative rounded-lg border-2 border-dashed border-emerald-500/40 bg-slate-950/80 p-1 transition-all overflow-hidden focus-within:border-emerald-400">
         <canvas
           ref={canvasRef}
-          onMouseDown={handleStart}
-          onMouseMove={handleMove}
-          onMouseUp={handleEnd}
-          onMouseLeave={handleEnd}
-          onTouchStart={handleStart}
-          onTouchMove={handleMove}
-          onTouchEnd={handleEnd}
+          onMouseDown={handleMouseDown}
+          onMouseMove={handleMouseMove}
+          onMouseUp={handleMouseUp}
+          onMouseLeave={handleMouseUp}
           className="w-full touch-none cursor-crosshair block rounded"
-          style={{ height: `${height}px` }}
+          style={{ height: `${height}px`, touchAction: 'none' }}
         />
 
         {/* Baseline guide line */}
         <div className="absolute left-6 right-6 bottom-8 border-b border-slate-700/60 pointer-events-none flex justify-between text-[10px] text-slate-400/80 uppercase font-mono px-2">
-          <span>X Sign on Line</span>
-          <span>COMPYL SECURE STROKE RECORD</span>
+          <span>X {locale === 'sw' ? 'Saini Hapa' : 'Sign on Line'}</span>
+          <span>{locale === 'sw' ? 'SAINI YA UKAGUZI' : 'OFFICIAL SIGNATURE LINE'}</span>
         </div>
 
         {strokePointsCount === 0 && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none text-slate-400 text-xs italic">
             {locale === 'sw'
               ? 'Weka saini yako hapa kwa kutumia kidole au panya'
-              : 'Draw signature with finger or mouse on canvas'}
+              : 'Sign here with your finger or stylus'}
           </div>
         )}
       </div>
 
-      {/* Vector stroke points validation bar */}
+      {/* Signature completeness validation bar */}
       <div className="flex items-center justify-between text-xs px-1">
         <div className="flex items-center gap-1.5">
           {isValid ? (
             <span className="text-emerald-400 flex items-center gap-1 font-medium text-[11px]">
               <CheckCircle2 className="w-3.5 h-3.5" />
-              {locale === 'sw' ? 'Saini Imethibitishwa' : 'Signature Vector Validated'} ({strokePointsCount} pts)
+              {locale === 'sw' ? 'Saini Imethibitishwa ✓' : 'Signature Verified ✓'}
             </span>
           ) : (
             <span className="text-amber-400/90 flex items-center gap-1 text-[11px]">
               <AlertCircle className="w-3.5 h-3.5" />
-              {strokePointsCount}/{minStrokes}{' '}
-              {locale === 'sw' ? 'misukumo inahitajika' : 'vector stroke points needed'}
+              {locale === 'sw' ? 'Tafadhali kamilisha saini yako' : 'Please draw a complete signature'}
             </span>
           )}
         </div>

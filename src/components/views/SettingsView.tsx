@@ -279,13 +279,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </form>
 
-      {/* Pro License & Offline HMAC Activation */}
+      {/* Pro License & Offline Key Activation */}
       <div className="rounded-2xl border border-amber-500/30 bg-slate-900/90 p-5 space-y-4 shadow-sm">
         <div className="flex items-center justify-between pb-2 border-b border-slate-800">
           <div className="flex items-center gap-2">
             <Crown className="w-4 h-4 text-amber-400" />
             <h2 className="text-sm font-bold uppercase tracking-wider text-amber-400 font-mono">
-              2. Pro License & Offline Key Activation
+              {locale === 'sw' ? '2. Leseni ya Pro na Namba ya Leseni' : '2. Pro License & Offline Code Activation'}
             </h2>
           </div>
           <span className="text-xs font-bold font-mono px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/30">
@@ -294,7 +294,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         <p className="text-xs text-slate-400">
-          Pro eliminates watermarks, allows unlimited audit reports, unlocks high-resolution PDF exports, and enables custom business branding headers.
+          {locale === 'sw'
+            ? 'Toleo la Pro linaondoa alama za COMPYL, linaruhusu ripoti zisizo na kikomo, na kuweka nembo na taarifa rasmi za biashara yako.'
+            : 'Pro removes all watermarks, unlocks unlimited compliance audits, and embeds your company letterhead & logo.'}
         </p>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
@@ -302,7 +304,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             type="text"
             value={licenseKeyInput}
             onChange={(e) => setLicenseKeyInput(e.target.value)}
-            placeholder="Paste HMAC Offline License Key (e.g. COMPYL-PRO-174882-XXXX)"
+            placeholder={locale === 'sw' ? 'Weka namba ya leseni (mf. COMPYL-PRO-174882-XXXX)' : 'Enter License Code (e.g. COMPYL-PRO-174882-XXXX)'}
             className="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono text-white focus:border-amber-500 focus:outline-none"
           />
 
@@ -311,7 +313,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             onClick={handleApplyLicenseKey}
             className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs active:scale-95 transition-all font-display"
           >
-            Validate Key
+            {locale === 'sw' ? 'Washa Leseni' : 'Activate Code'}
           </button>
 
           {!settings.isPro && (
@@ -320,7 +322,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               onClick={onOpenUpgradeModal}
               className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 text-black font-extrabold text-xs active:scale-95 transition-all font-display"
             >
-              Get Pro (TSh 2,000)
+              {locale === 'sw' ? 'Pata Pro (TSh 2,000)' : 'Get Pro (TSh 2,000)'}
             </button>
           )}
         </div>
@@ -332,20 +334,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         )}
       </div>
 
-      {/* Local IndexedDB Vault & Storage Persistence */}
+      {/* Local Storage Vault & Backup */}
       <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5 space-y-4 shadow-sm">
         <div className="flex items-center justify-between pb-2 border-b border-slate-800">
           <div className="flex items-center gap-2">
             <HardDrive className="w-4 h-4 text-sky-400" />
             <h2 className="text-sm font-bold uppercase tracking-wider text-sky-400 font-mono">
-              3. Local IndexedDB Vault & Backup
+              {locale === 'sw' ? '3. Hifadhi ya Kifaa na Nakala za Ziada' : '3. Device Storage & Vault Backup'}
             </h2>
           </div>
-          <span className="text-xs text-slate-400 font-mono">Zero Server Footprint</span>
+          <span className="text-xs text-slate-400 font-mono">100% Private & On-Device</span>
         </div>
 
         <p className="text-xs text-slate-400 leading-relaxed">
-          COMPYL stores 100% of your audit records, compressed evidence photos, and digital signatures inside your device&apos;s browser database. You can export complete master backups as <code className="text-emerald-400 font-mono">.compyl</code> archives anytime.
+          {locale === 'sw'
+            ? 'COMPYL inahifadhi ukaguzi wote, picha za ushahidi, na saini ndani ya kifaa chako kwa usalama kamili bila kutumia seva za nje. Unaweza kupakua nakala kamili (.compyl) wakati wowote.'
+            : 'COMPYL securely stores all inspection records, photos, and digital signatures directly on your device. You can download and restore complete master backups (.compyl) anytime.'}
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
@@ -359,7 +363,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div>
               <div className="text-xs font-bold text-white">{t('exportBackup')}</div>
               <div className="text-[11px] text-slate-400 mt-0.5">
-                Download all templates, runs, photos, and signatures as a JSON bundle
+                {locale === 'sw' ? 'Pakua orodha zote za ukaguzi, picha na saini kama faili moja' : 'Download all inspection records, photos, and signatures as a safe bundle'}
               </div>
             </div>
           </button>
@@ -370,7 +374,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div>
               <div className="text-xs font-bold text-white">{t('importBackup')}</div>
               <div className="text-[11px] text-slate-400 mt-0.5">
-                Restore or merge a .compyl archive file into IndexedDB
+                {locale === 'sw' ? 'Rejesha data kutoka faili ya nakala (.compyl)' : 'Restore and recover inspection records from a .compyl file'}
               </div>
             </div>
             <input
