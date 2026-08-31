@@ -5,33 +5,40 @@ import { Run, UserSettings } from '../../types';
 import { convertToRasterPng } from './rasterHelper';
 
 // Mount virtual file system for pdfmake
-try {
-  const anyPdfMake = pdfMake as any;
-  const anyPdfFonts = pdfFonts as any;
+function ensurePdfMakeVfs() {
+  try {
+    const anyPdfMake = pdfMake as any;
+    const anyPdfFonts = pdfFonts as any;
 
-  const vfs =
-    anyPdfFonts?.pdfMake?.vfs ||
-    anyPdfFonts?.default?.pdfMake?.vfs ||
-    anyPdfFonts?.vfs ||
-    anyPdfFonts?.default?.vfs ||
-    anyPdfFonts;
+    const vfs =
+      anyPdfFonts?.pdfMake?.vfs ||
+      anyPdfFonts?.default?.pdfMake?.vfs ||
+      anyPdfFonts?.vfs ||
+      anyPdfFonts?.default?.vfs ||
+      anyPdfFonts;
 
-  if (vfs) {
-    anyPdfMake.vfs = vfs;
+    if (vfs) {
+      anyPdfMake.vfs = vfs;
+      if (anyPdfMake.virtualfs && anyPdfMake.virtualfs.storage) {
+        Object.assign(anyPdfMake.virtualfs.storage, vfs);
+      }
+    }
+
+    anyPdfMake.fonts = {
+      Roboto: {
+        normal: 'Roboto-Regular.ttf',
+        bold: 'Roboto-Medium.ttf',
+        italics: 'Roboto-Italic.ttf',
+        bolditalics: 'Roboto-MediumItalic.ttf',
+      },
+    };
+  } catch (e) {
+    console.warn('pdfMake font initialization notice:', e);
   }
-
-  // Set font definitions to match vfs fonts
-  anyPdfMake.fonts = {
-    Roboto: {
-      normal: 'Roboto-Regular.ttf',
-      bold: 'Roboto-Medium.ttf',
-      italics: 'Roboto-Italic.ttf',
-      bolditalics: 'Roboto-MediumItalic.ttf',
-    },
-  };
-} catch (e) {
-  console.warn('pdfMake font initialization notice:', e);
 }
+
+// Run initial mount
+ensurePdfMakeVfs();
 
 export interface PDFCompilationResult {
   dataUrl: string;
@@ -486,11 +493,44 @@ export async function compileAuditPDF(
 
   onProgress?.('Generating printable compliance report...');
 
-    return new Promise<PDFCompilationResult>((resolve, reject) => {
+  ensurePdfMakeVfs();
+
+  return new Promise<PDFCompilationResult>(async (resolve, reject) => {
     try {
       const pdfDocGenerator: any = pdfMake.createPdf(docDefinition);
 
-      // Add safety timeout so compilation never hangs indefinitely
+      // In pdfmake 0.3.x, getBlob() and getBase64() return Promises!
+      try {
+        if (typeof pdfDocGenerator.getBlob === 'function') {
+          const blobPromise = pdfDocGenerator.getBlob();
+          if (blobPromise && typeof blobPromise.then === 'function') {
+            const blob = await blobPromise;
+            const blobUrl = URL.createObjectURL(blob);
+            let base64 = '';
+            try {
+              if (typeof pdfDocGenerator.getBase64 === 'function') {
+                const b64Promise = pdfDocGenerator.getBase64();
+                if (b64Promise && typeof b64Promise.then === 'function') {
+                  base64 = await b64Promise;
+                }
+              }
+            } catch {
+              // base64 optional
+            }
+            onProgress?.('Audit report ready!');
+            resolve({
+              dataUrl: base64 ? `data:application/pdf;base64,${base64}` : blobUrl,
+              blob,
+              base64,
+            });
+            return;
+          }
+        }
+      } catch (promiseErr) {
+        console.warn('pdfMake promise execution fallback to callback:', promiseErr);
+      }
+
+      // Fallback callback mode if promise mode was not returned
       const safetyTimeout = setTimeout(() => {
         reject(new Error('Report generation timed out. Please check image inputs.'));
       }, 10000);
