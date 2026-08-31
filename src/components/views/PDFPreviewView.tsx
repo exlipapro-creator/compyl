@@ -43,6 +43,21 @@ export const PDFPreviewView: React.FC<PDFPreviewViewProps> = ({
   const [pdfResult, setPdfResult] = useState<PDFCompilationResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [previewBlobUrl, setPreviewBlobUrl] = useState<string | null>(null);
+
+  // Manage Blob URL lifecycle
+  useEffect(() => {
+    if (pdfResult?.blob) {
+      const url = URL.createObjectURL(pdfResult.blob);
+      setPreviewBlobUrl(url);
+      return () => {
+        URL.revokeObjectURL(url);
+      };
+    } else {
+      setPreviewBlobUrl(null);
+    }
+  }, [pdfResult]);
+
   // Load run and compile PDF
   const loadAndCompile = useCallback(async () => {
     try {
@@ -293,7 +308,7 @@ export const PDFPreviewView: React.FC<PDFPreviewViewProps> = ({
             {/* Embedded Iframe Preview with light background frame */}
             <div className="w-full h-[700px] sm:h-[800px] rounded-xl overflow-hidden border border-slate-800 bg-slate-900 shadow-2xl">
               <iframe
-                src={`${pdfResult.dataUrl}#toolbar=0&navpanes=0`}
+                src={`${previewBlobUrl || pdfResult.dataUrl}#toolbar=0&navpanes=0`}
                 title="COMPYL Audit Binder PDF Preview"
                 className="w-full h-full border-none bg-slate-900"
               />
