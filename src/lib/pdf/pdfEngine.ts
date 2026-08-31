@@ -7,31 +7,62 @@ import { convertToRasterPng } from './rasterHelper';
 // Mount virtual file system for pdfmake
 function ensurePdfMakeVfs() {
   try {
-    const anyPdfMake = pdfMake as any;
-    const anyPdfFonts = pdfFonts as any;
+    const anyPdfMake = (pdfMake as any).default || (pdfMake as any);
+    const anyPdfFonts = (pdfFonts as any).default || (pdfFonts as any);
 
-    const vfs =
-      anyPdfFonts?.pdfMake?.vfs ||
-      anyPdfFonts?.default?.pdfMake?.vfs ||
-      anyPdfFonts?.vfs ||
-      anyPdfFonts?.default?.vfs ||
-      anyPdfFonts;
+    // Extract the raw font dictionary
+    let rawVfs: Record<string, any> = {};
+    if (anyPdfFonts?.pdfMake?.vfs) {
+      rawVfs = anyPdfFonts.pdfMake.vfs;
+    } else if (anyPdfFonts?.vfs) {
+      rawVfs = anyPdfFonts.vfs;
+    } else if (typeof anyPdfFonts === 'object' && anyPdfFonts !== null) {
+      rawVfs = anyPdfFonts;
+    }
 
-    if (vfs) {
-      anyPdfMake.vfs = vfs;
-      if (anyPdfMake.virtualfs && anyPdfMake.virtualfs.storage) {
-        Object.assign(anyPdfMake.virtualfs.storage, vfs);
+    // Decode base64 fonts into binary Uint8Arrays for pdfkit / pdfmake virtualfs
+    const decodedVfs: Record<string, Uint8Array | string> = {};
+    for (const [key, value] of Object.entries(rawVfs)) {
+      if (typeof value === 'string' && value.length > 100) {
+        try {
+          if (typeof window !== 'undefined' && typeof window.atob === 'function') {
+            const binaryString = window.atob(value);
+            const len = binaryString.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) {
+              bytes[i] = binaryString.charCodeAt(i);
+            }
+            decodedVfs[key] = bytes;
+          } else if (typeof Buffer !== 'undefined') {
+            decodedVfs[key] = new Uint8Array(Buffer.from(value, 'base64'));
+          } else {
+            decodedVfs[key] = value;
+          }
+        } catch {
+          decodedVfs[key] = value;
+        }
+      } else {
+        decodedVfs[key] = value;
       }
     }
 
-    anyPdfMake.fonts = {
-      Roboto: {
-        normal: 'Roboto-Regular.ttf',
-        bold: 'Roboto-Medium.ttf',
-        italics: 'Roboto-Italic.ttf',
-        bolditalics: 'Roboto-MediumItalic.ttf',
-      },
-    };
+    const targets = [pdfMake, (pdfMake as any).default].filter(Boolean);
+    for (const target of targets) {
+      const anyTarget = target as any;
+      anyTarget.vfs = decodedVfs;
+      if (anyTarget.virtualfs) {
+        anyTarget.virtualfs.storage = anyTarget.virtualfs.storage || {};
+        Object.assign(anyTarget.virtualfs.storage, decodedVfs);
+      }
+      anyTarget.fonts = {
+        Roboto: {
+          normal: 'Roboto-Regular.ttf',
+          bold: 'Roboto-Medium.ttf',
+          italics: 'Roboto-Italic.ttf',
+          bolditalics: 'Roboto-MediumItalic.ttf',
+        },
+      };
+    }
   } catch (e) {
     console.warn('pdfMake font initialization notice:', e);
   }
